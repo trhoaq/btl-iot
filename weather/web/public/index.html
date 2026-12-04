@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Dashboard UART · ESP32-C3</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/dashboard.js"></script>
+</head>
+<body>
+  <main class="layout">
+    <header class="masthead">
+      <div class="device"><span class="chip" aria-hidden="true"></span> ESP32-C3 SuperMini</div>
+      <div class="connection" id="connection" data-state="waiting" role="status"><span></span> Đang kết nối</div>
+    </header>
+
+    <section class="overview" aria-labelledby="title">
+      <div>
+        <h1 id="title">Dashboard cảm biến</h1>
+        <p>UART1 <span class="divider">/</span> 9600 baud <span class="divider">/</span> MQTT</p>
+      </div>
+      <dl class="last-update">
+        <dt>Lần nhận gần nhất</dt>
+        <dd id="last-update">—</dd>
+      </dl>
+    </section>
+
+    <section class="measurements" aria-labelledby="measurements-title">
+      <div class="section-heading"><h2 id="measurements-title">Chỉ số cảm biến</h2><span id="metric-count"></span></div>
+      <p class="empty" id="empty-metrics">Chưa có dữ liệu cảm biến. Các trường số sẽ xuất hiện khi ESP32 gửi bản tin.</p>
+      <div class="metric-grid" id="metric-grid"></div>
+    </section>
+
+    <section class="terminal" aria-labelledby="terminal-title">
+      <div class="terminal-head">
+        <h2 id="terminal-title">Dữ liệu UART thô</h2>
+        <span id="raw-count">0 dòng</span>
+      </div>
+      <pre id="raw" tabindex="0" aria-label="Các dòng UART gần nhất">Đang chờ bản tin UART…</pre>
+    </section>
+  </main>
+</body>
+</html>

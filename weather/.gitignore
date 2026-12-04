@@ -1,0 +1,7 @@
+/build/
+/sdkconfig
+/sdkconfig.old
+/main/device_config.h
+/web/.dev.vars*
+/web/.wrangler/
+/web/node_modules/

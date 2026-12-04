@@ -1,0 +1,63 @@
+:root {
+  color-scheme: dark;
+  font-family: Inter, "Segoe UI", sans-serif;
+  color: #edf4fa;
+  background: #0c141d;
+  --panel: #131f2b;
+  --border: #2b3a4a;
+  --muted: #a5b6c7;
+  --teal: #72e4cc;
+  --amber: #ffbf83;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 300px; }
+.layout { width: min(1120px, calc(100% - 64px)); margin: 0 auto; padding-bottom: 56px; }
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 76px; border-bottom: 1px solid var(--border); }
+.device { display: flex; align-items: center; gap: 13px; font-weight: 650; }
+.chip { width: 20px; height: 20px; border: 2px solid var(--teal); border-radius: 5px; position: relative; }
+.chip::before { content: ""; position: absolute; inset: 4px; border: 1px solid var(--teal); border-radius: 2px; }
+.connection { display: flex; align-items: center; gap: 8px; padding: 7px 12px; background: #1b2935; border: 1px solid var(--border); border-radius: 999px; font-size: .875rem; color: var(--muted); }
+.connection span { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.connection[data-state="live"] { color: var(--teal); }
+.connection[data-state="stale"], .connection[data-state="error"] { color: var(--amber); }
+.overview { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; padding: 45px 0 39px; }
+h1, h2, h3, p, dl, dd { margin: 0; }
+h1 { font-size: clamp(2.05rem, 5vw, 3.65rem); font-weight: 730; letter-spacing: -.057em; line-height: 1.1; }
+.overview p { margin-top: 13px; color: var(--muted); }
+.divider { margin: 0 6px; color: #7189a0; }
+.last-update { text-align: right; flex-shrink: 0; }
+.last-update dt, .section-heading span, .terminal-head span { color: var(--muted); font-size: .875rem; }
+.last-update dd { margin-top: 5px; font-variant-numeric: tabular-nums; font-weight: 650; }
+.section-heading, .terminal-head { display: flex; justify-content: space-between; gap: 16px; align-items: center; }
+h2 { font-size: 1.125rem; font-weight: 680; }
+.metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr)); gap: 16px; }
+.metric-grid:not(:empty), .empty { margin-top: 15px; }
+.empty, .metric, .terminal { border: 1px solid var(--border); border-radius: 14px; }
+.empty { padding: 24px; color: var(--muted); background: var(--panel); line-height: 1.55; }
+.metric { min-width: 0; min-height: 166px; padding: 19px; background: var(--panel); }
+.metric-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.metric h3 { font-size: 1rem; padding-top: 6px; overflow-wrap: anywhere; }
+select { max-width: 135px; font: inherit; font-size: .875rem; color: var(--muted); border: 1px solid var(--border); border-radius: 7px; padding: 5px 25px 5px 8px; background: #101a24; appearance: none; }
+.view-picker { position: relative; }
+.view-picker::after { content: ""; position: absolute; pointer-events: none; right: 11px; top: 10px; width: 5px; height: 5px; border-right: 1px solid var(--muted); border-bottom: 1px solid var(--muted); transform: rotate(45deg); }
+.reading { margin: 13px 0 7px; color: var(--teal); font-size: 2.2rem; line-height: 1.1; font-weight: 650; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.reading small { font-size: 1rem; color: var(--muted); margin-left: 5px; }
+.reading-meta { margin-top: 10px; color: var(--muted); font-size: .875rem; }
+.trend { display: block; width: 100%; height: 70px; margin-top: 12px; }
+.meter { display: block; width: 100%; height: 15px; margin-top: 16px; accent-color: var(--teal); }
+.meter::-webkit-meter-bar { background: #233546; border: 0; }
+.meter::-webkit-meter-optimum-value { background: var(--teal); }
+.terminal { margin-top: 28px; overflow: hidden; background: #0c1721; }
+.terminal-head { padding: 15px 19px; border-bottom: 1px solid var(--border); background: var(--panel); }
+pre { margin: 0; padding: 17px 19px; min-height: 150px; max-height: 300px; overflow: auto; color: #c3d6e6; font: .875rem/1.65 "Cascadia Mono", Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+:focus-visible { outline: 2px solid var(--teal); outline-offset: 3px; }
+
+@media (max-width: 600px) {
+  .layout { width: calc(100% - 32px); padding-bottom: 28px; }
+  .masthead { min-height: 66px; }
+  .device { font-size: .875rem; gap: 8px; }
+  .connection { padding-inline: 8px; }
+  .overview { flex-wrap: wrap; gap: 20px; padding: 30px 0; }
+  .last-update { text-align: left; }
+}

@@ -1,0 +1,20 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "weather-uart",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-04",
+  "workers_dev": true,
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "weather-uart",
+      "database_id": "60b6d472-9909-492e-a3be-1e2e78df0bd2"
+    }
+  ],
+  "triggers": { "crons": ["0 * * * *"] }
+}
