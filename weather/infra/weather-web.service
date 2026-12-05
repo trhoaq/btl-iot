@@ -1,0 +1,22 @@
+[Unit]
+Description=WeatherNet web
+After=network-online.target postgresql.service mosquitto.service
+Wants=network-online.target
+
+[Service]
+User=weather
+Group=weather
+WorkingDirectory=/opt/weather
+EnvironmentFile=/etc/weather/common.env
+EnvironmentFile=-/etc/weather/web.env
+ExecStart=/opt/weather/.venv/bin/uvicorn services.web:app --host 127.0.0.1 --port 8000
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadOnlyPaths=/opt/weather
+
+[Install]
+WantedBy=multi-user.target

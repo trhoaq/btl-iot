@@ -1,21 +1,23 @@
-import { formatValue, metricInfo, parseMetrics } from './sensors.js';
+import {
+  aqiLevel, formatValue, humidityState, lightState, metricInfo, parseMetrics, temperatureState,
+} from './sensors.js';
+import { metricIcon } from './visuals.js';
 
 const grid = document.querySelector('#metric-grid');
-const raw = document.querySelector('#raw');
-const connection = document.querySelector('#connection');
 const dateFormat = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'medium' });
 const metrics = new Map();
-const rawLines = [];
 const views = [['value', 'Giá trị'], ['trend', 'Biểu đồ đường'], ['meter', 'Thanh mức'], ['bars', 'Biểu đồ cột']];
+const kindOrder = { dust: 0, temperature: 1, humidity: 2, illuminance: 3, voltage: 4, current: 5, power: 6 };
 const charts = new ResizeObserver((entries) => {
   for (const { target } of entries) {
-    const { history, picker } = metrics.get(target.dataset.metric);
-    drawTrend(target, history, picker.value === 'bars');
+    const metric = metrics.get(target.dataset.metric);
+    if (metric && target.isConnected) drawTrend(target, metric.history, metric.picker.value === 'bars');
   }
 });
 let cursor;
-let lastReceived;
-let reachable = null;
+const seen = new Map();
+let activeNode = null;
+let selectionVersion = 0;
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -24,86 +26,56 @@ function element(tag, className, text) {
   return node;
 }
 
-function refreshStatus() {
-  const [state, label] = reachable === false ? ['error', 'Mất kết nối web']
-    : lastReceived ? (Date.now() - lastReceived > 30000 ? ['stale', 'Dữ liệu cũ'] : ['live', 'Đang nhận dữ liệu'])
-      : ['waiting', reachable ? 'Chờ bản tin UART' : 'Đang kết nối'];
-  if (connection.dataset.state !== state || connection.lastChild.textContent !== label) {
-    connection.dataset.state = state;
-    connection.replaceChildren(element('span'), document.createTextNode(label));
-  }
-  document.querySelector('#last-update').textContent = lastReceived ? dateFormat.format(lastReceived) : '—';
-}
 
-function drawTrend(canvas, history, bars) {
-  const width = canvas.clientWidth;
-  const height = canvas.clientHeight;
-  if (!width || !height) return;
-  const scale = window.devicePixelRatio || 1;
-  canvas.width = width * scale;
-  canvas.height = height * scale;
-  const context = canvas.getContext('2d');
-  context.scale(scale, scale);
-  context.strokeStyle = '#34485a';
-  for (const y of [6, height / 2, height - 6]) {
-    context.beginPath();
-    context.moveTo(0, y);
-    context.lineTo(width, y);
-    context.stroke();
-  }
-
-  const values = history.map(({ value }) => value);
-  if (bars) {
-    const scaleValue = Math.max(1, ...values.map(Math.abs));
-    const positive = Math.max(0, ...values) / scaleValue;
-    const negative = Math.min(0, ...values) / scaleValue;
-    const span = positive - negative;
-    const baseline = 6 + (span ? positive / span : 1) * (height - 12);
-    const column = width / values.length;
-    context.fillStyle = '#ffbf83';
-    values.forEach((value, index) => {
-      const barHeight = span ? (value / scaleValue / span) * (height - 12) : 0;
-      context.fillRect(index * column, Math.min(baseline, baseline - barHeight), Math.max(1, column * .75), Math.max(1, Math.abs(barHeight)));
-    });
-    return;
-  }
-  const minimum = Math.min(...values);
-  const maximum = Math.max(...values);
-  const magnitude = Math.max(1, Math.abs(minimum), Math.abs(maximum));
-  const range = maximum / magnitude - minimum / magnitude;
-  const firstTime = history[0].time;
-  const elapsed = history.at(-1).time - firstTime;
-  let pointX = width / 2;
-  let pointY = height / 2;
-  context.beginPath();
-  history.forEach(({ value, time }, index) => {
-    pointX = elapsed ? 4 + ((time - firstTime) / elapsed) * (width - 8) : width / 2;
-    pointY = range ? height - 6 - ((value / magnitude - minimum / magnitude) / range) * (height - 12) : height / 2;
-    if (index === 0) context.moveTo(pointX, pointY);
-    else context.lineTo(pointX, pointY);
-  });
-  context.strokeStyle = '#72e4cc';
-  context.lineWidth = 2;
-  context.stroke();
-  context.beginPath();
-  context.arc(pointX, pointY, 3, 0, Math.PI * 2);
-  context.fillStyle = '#72e4cc';
-  context.fill();
+function drawTrend(target, history, bars) {
+  let chart = echarts.getInstanceByDom(target);
+  if (!chart) chart = echarts.init(target);
+  chart.setOption({animation: false, grid: {left: 45, right: 12, top: 12, bottom: 24},
+    tooltip: {trigger: 'axis'}, xAxis: {type: 'time'}, yAxis: {type: 'value', scale: true},
+    series: [{type: bars ? 'bar' : 'line', showSymbol: false, data: history.map(p => [p.time, p.value]),
+      itemStyle: {color: '#216e53'}}]}, true);
+  chart.resize();
 }
 
 function renderValue(metric) {
-  const { value, time } = metric.latest;
-  const { content, info, picker } = metric;
-  const previousChart = content.querySelector('canvas');
-  if (previousChart) charts.unobserve(previousChart);
+  const latest = metric.latest;
+  const value = latest ? latest.value : null;
+  const { card, content, health, info, picker } = metric;
+  let state = null;
+  let level = null;
+  if (value !== null) {
+    if (info.kind === 'temperature') state = temperatureState(value);
+    else if (info.kind === 'humidity') state = humidityState(value);
+    else if (info.kind === 'illuminance') state = lightState(value);
+    else if (info.kind === 'dust') level = aqiLevel(value);
+  }
+  if (info.kind === 'dust') {
+    card.dataset.level = level?.key ?? 'none';
+    health.textContent = level?.label ?? '';
+  } else if (state) {
+    card.dataset.state = state;
+  } else {
+    delete card.dataset.state;
+  }
+  if (info.kind === 'temperature' || info.kind === 'illuminance') {
+    const nextIcon = metricIcon(info.kind, state);
+    if (nextIcon && metric.icon?.isConnected) {
+      metric.icon.replaceWith(nextIcon);
+      metric.icon = nextIcon;
+    }
+  }
+
+  const previousChart = content.querySelector('.trend');
+  if (previousChart) { charts.unobserve(previousChart); echarts.getInstanceByDom(previousChart)?.dispose(); }
   const reading = element('p', 'reading', value === null ? '—' : formatValue.format(value));
   if (info.unit && value !== null) reading.append(element('small', '', info.unit));
   content.replaceChildren(reading);
 
   if (value === null) content.append(element('p', 'reading-meta', 'Chưa có giá trị đo'));
   if ((picker.value === 'trend' || picker.value === 'bars') && metric.history.length) {
-    const chart = element('canvas', 'trend');
+    const chart = element('div', 'trend');
     chart.dataset.metric = metric.key;
+    chart.style.height = '180px';
     chart.setAttribute('role', 'img');
     chart.setAttribute('aria-label', `Biểu đồ ${info.label} với ${metric.history.length} mẫu gần nhất`);
     content.append(chart);
@@ -116,14 +88,30 @@ function renderValue(metric) {
     meter.setAttribute('aria-label', `${info.label} trên thang 0 đến 100`);
     content.append(meter, element('p', 'reading-meta', 'Thang 0–100'));
   } else if (value !== null) {
-    content.append(element('p', 'reading-meta', dateFormat.format(time)));
+    content.append(element('p', 'reading-meta', dateFormat.format(latest.time)));
   }
+}
+
+function insertMetric(card, kind) {
+  const rank = kindOrder[kind] ?? 99;
+  for (const existing of grid.children) {
+    if ((kindOrder[existing.dataset.kind] ?? 99) > rank) {
+      grid.insertBefore(card, existing);
+      return;
+    }
+  }
+  grid.append(card);
 }
 
 function addMetric(key) {
   const info = metricInfo(key);
   const card = element('article', 'metric');
+  card.dataset.kind = info.kind;
   const header = element('div', 'metric-head');
+  const heading = element('h3');
+  const icon = metricIcon(info.kind, null);
+  if (icon) heading.append(icon);
+  heading.append(info.label);
   const picker = element('select');
   const container = element('div', 'view-picker');
   picker.setAttribute('aria-label', `Kiểu hiển thị ${info.label}`);
@@ -140,12 +128,14 @@ function addMetric(key) {
   } catch { /* The dashboard also works with browser storage disabled. */ }
   picker.value = view;
   container.append(picker);
-  header.append(element('h3', '', info.label), container);
+  header.append(heading, container);
   const content = element('div');
-  card.append(header, content);
-  grid.append(card);
+  const health = element('p', 'metric-health');
+  health.setAttribute('aria-live', 'polite');
+  card.append(header, content, health);
+  insertMetric(card, info.kind);
 
-  const metric = { key, info, history: [], picker, content };
+  const metric = { key, info, history: [], picker, content, card, health, icon };
   metrics.set(key, metric);
   picker.addEventListener('change', () => {
     try { localStorage.setItem(preferenceKey, picker.value); } catch { /* Optional preference. */ }
@@ -156,23 +146,38 @@ function addMetric(key) {
 
 function acceptReadings(readings) {
   const changed = new Set();
+  const cutoff = Date.now() - 86400000;
+  for (const [id, timestamp] of seen) if (timestamp < cutoff) seen.delete(id);
+  for (const metric of metrics.values()) {
+    const retained = metric.history.filter(point => point.time >= cutoff);
+    if (retained.length !== metric.history.length) {
+      metric.history = retained;
+      changed.add(metric);
+    }
+    if (metric.latest && metric.latest.time < cutoff) {
+      metric.latest = null;
+      changed.add(metric);
+    }
+  }
   for (const batch of readings) {
-    if (batch.id <= (cursor ?? 0)) continue;
+    if (batch.receivedAt < cutoff) continue;
+    if (seen.has(batch.id)) continue;
+    seen.set(batch.id, batch.receivedAt);
     cursor = batch.id;
-    lastReceived = batch.receivedAt;
     const latestValues = new Map();
     for (const line of batch.uart.trimEnd().split(/\r?\n/)) {
       if (!line.trim()) continue;
-      rawLines.push(line);
       for (const [key, value] of parseMetrics(line)) latestValues.set(key, value);
     }
     for (const [key, value] of latestValues) {
       if (!metrics.has(key) && metrics.size >= 24) continue;
       const metric = metrics.get(key) || addMetric(key);
-      metric.latest = { value, time: batch.receivedAt };
+      const reading = { value, time: batch.receivedAt };
+      if (!metric.latest || reading.time >= metric.latest.time) metric.latest = reading;
       if (value !== null) {
-        metric.history.push(metric.latest);
-        if (metric.history.length > 120) metric.history.shift();
+        metric.history.push(reading);
+        metric.history.sort((a,b) => a.time-b.time);
+        metric.history = metric.history.filter(p => p.time >= Date.now()-86400000).slice(-5000);
       }
       changed.add(metric);
     }
@@ -181,33 +186,28 @@ function acceptReadings(readings) {
   for (const metric of changed) renderValue(metric);
   document.querySelector('#empty-metrics').hidden = metrics.size > 0;
   document.querySelector('#metric-count').textContent = metrics.size ? `${metrics.size} chỉ số` : '';
-  rawLines.splice(0, Math.max(0, rawLines.length - 60));
-  if (rawLines.length) {
-    const follow = raw.scrollHeight - raw.clientHeight - raw.scrollTop < 20;
-    raw.textContent = rawLines.join('\n');
-    if (follow) raw.scrollTop = raw.scrollHeight;
-  }
-  document.querySelector('#raw-count').textContent = `${rawLines.length} dòng`;
 }
 
-async function poll() {
-  if (document.hidden) {
-    setTimeout(poll, 10000);
-    return;
-  }
-  try {
-    const path = cursor === undefined ? '/api/readings' : `/api/readings?after=${cursor}`;
-    const response = await fetch(path, { signal: AbortSignal.timeout(8000) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    acceptReadings((await response.json()).readings);
-    reachable = true;
-  } catch {
-    reachable = false;
-  } finally {
-    refreshStatus();
-    setTimeout(poll, 10000);
-  }
+export function selectReadingsNode(node) {
+  if (node === activeNode) return;
+  activeNode = node;
+  selectionVersion++;
+  cursor = undefined;
+  for (const metric of metrics.values()) { const target = metric.content.querySelector(".trend"); if (target) echarts.getInstanceByDom(target)?.dispose(); }
+  charts.disconnect();
+  seen.clear();
+  metrics.clear();
+  grid.replaceChildren();
+  acceptReadings([]);
 }
 
-poll();
-setInterval(refreshStatus, 1000);
+export async function loadReadings() {
+  if (activeNode === null) return;
+  const version = selectionVersion;
+  const params = new URLSearchParams({ node_id: activeNode });
+  // Fetch the complete time window so late backfill is included.
+  const response = await fetch('/api/readings?' + params, { signal: AbortSignal.timeout(8000) });
+  if (!response.ok) throw new Error('readings');
+  const { readings } = await response.json();
+  if (version === selectionVersion) acceptReadings(readings);
+}

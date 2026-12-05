@@ -1,0 +1,13 @@
+user nano_001
+topic write weathernet/v3/nodes/nano_001/telemetry
+topic write weathernet/v3/nodes/nano_001/config/reported
+topic read weathernet/v3/nodes/nano_001/config/desired
+user stm32_001
+topic write weathernet/v3/nodes/stm32_001/telemetry
+topic write weathernet/v3/nodes/stm32_001/config/reported
+topic read weathernet/v3/nodes/stm32_001/config/desired
+user telemetry
+topic read weathernet/v3/nodes/+/telemetry
+user device
+topic read weathernet/v3/nodes/+/config/reported
+topic write weathernet/v3/nodes/+/config/desired

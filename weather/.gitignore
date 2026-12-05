@@ -5,3 +5,10 @@
 /web/.dev.vars*
 /web/.wrangler/
 /web/node_modules/
+
+/infra/.env
+/infra/passwords
+/firmware/edge/.pio/
+/.venv/
+**/__pycache__/
+/local-data/

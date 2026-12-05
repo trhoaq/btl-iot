@@ -1,8 +1,41 @@
+# WeatherNet — chạy web trên Windows
+
+Chạy `./start-web.ps1`, rồi xem link Internet bằng `./build/local-runtime/Scripts/python.exe scripts/local_web.py status`. Tài khoản đăng nhập ở `local-data/credentials.json`. Dừng bằng `./stop-web.ps1`.
+
+Hướng dẫn hiện tại: **[Web miễn phí qua Cloudflare Tunnel, không Docker](docs/LOCAL_WEB.md)**. Máy tính làm máy chủ; web cập nhật bằng polling 10 giây. MQTT của ESP ngoài mạng cần cấu hình riêng. Các hướng dẫn Worker/D1 bên dưới là phiên bản cũ.
+
+# WeatherNet hai trạm
+
+Ki?n tr?c m?i ESP32-C3 deep sleep, Nano/STM32 edge, hai ring buffer, MQTT QoS2 v? VPS ba service ???c h??ng d?n t?i [VPS_SETUP](docs/VPS_SETUP.md). Giao di?n d?ng ECharts v? SSE. C?n t?ch h?p driver c?m bi?n, ki?m tra m?ch v? c? VPS tr??c khi v?n h?nh.
+
+---
+
+## T?i li?u b?n Workers/D1 tr??c ??y
+
+C?c h??ng d?n d??i ??y d?nh cho phi?n b?n c?, kh?ng ?p d?ng nguy?n tr?ng cho firmware/backend VPS m?i.
+
 # Dashboard UART cho ESP32-C3 SuperMini
+
+## Bản đồ Hà Nội và trạm mô phỏng
+
+Mở dashboard để xem bản đồ, danh sách trạm và phần thông số của trạm đang chọn ngay bên dưới bản đồ. Bấm vào điểm trên bản đồ để xem chú thích nhanh; chọn trạm trong danh sách hoặc ô chọn để xem chi tiết. Địa chỉ dạng `#station=<node_id>` mở thẳng một trạm; `#map` và `#stations` vẫn giữ liên kết cũ. Thiết bị gửi `node_id` nhưng chưa gửi vị trí vẫn xuất hiện trong danh sách. Bản ghi thiếu `node_id` bị bỏ qua để không tạo liên kết hỏng; các dòng UART thiếu mã thiết bị vẫn được đưa vào **UART chưa gán trạm**.
+
+Từ thư mục gốc của dự án, chạy:
+
+```powershell
+python -m pip install -r simulator/requirements.txt
+python simulator/send_station.py --config simulator/station.json
+```
+
+Sửa `name`, `latitude`, `longitude` và `note` trong file JSON rồi chạy lại để cập nhật trạm. Giữ nguyên `node_id` để giữ liên kết với lịch sử. Để mô phỏng thêm một thiết bị, sao chép file JSON, đổi `node_id` và tọa độ, sau đó chạy lệnh trên trong terminal thứ hai với đường dẫn file mới.
+
+Script lấy thông tin broker từ `main/device_config.h`. Khi kết nối MQTT hoặc kết nối lại, script gửi một dòng JSON loại `schema` với thông tin trạm và danh sách chỉ số. Mỗi 10 giây script gửi `telemetry` chứa `data` và cùng `node_id`. Cả hai dùng envelope và topic MQTT ở dưới. Nhấn Ctrl+C để dừng. Sau 30 giây không có số đo mới, trạm hiện **Dữ liệu cũ**.
+
+Khi nâng cấp web cũ, áp dụng migration D1 trước khi deploy Worker theo lệnh ở phần Cloudflare. API `GET /api/stations` trả danh sách và thời gian nhận cuối, `GET /api/readings?node_id=demo_hanoi_001` trả bản tin của trạm đã chọn.
 
 ESP-IDF 5.3.5 đọc UART1 ở GPIO7 (TX), GPIO8 (RX), 9600 baud, 8N1. USB Serial/JTAG tiếp tục hiển thị dữ liệu UART và log kết nối. Luồng web là ESP32 → EMQX Cloud qua MQTT/TLS → Cloudflare Worker qua HTTPS → D1 → dashboard.
 
-Dashboard nhận JSON có các chỉ số trong `data`, JSON phẳng và `khóa=giá trị`. Nhiệt độ mặc định là biểu đồ đường, độ ẩm là thanh mức, độ rọi là thẻ số, mật độ bụi là biểu đồ cột. Điện áp, dòng điện và công suất hiện `—` khi bản tin gửi `null`. Có thể đổi kiểu hiển thị từng ô. Dữ liệu UART thô nằm bên dưới.
+Dashboard nhận JSON có các chỉ số trong `data`, JSON phẳng và `khóa=giá trị`. Nhiệt độ mặc định là biểu đồ đường, độ ẩm là thanh mức, độ rọi là thẻ số, mật độ bụi là biểu đồ cột. Thẻ bụi và marker dùng màu/nhãn AQI (Tốt, Trung bình, Kém, Xấu, Nguy hại); marker còn hiện biểu tượng nhiệt độ, độ ẩm và độ rọi. Điện áp, dòng điện và công suất hiện `—` khi bản tin gửi `null`. Có thể đổi kiểu hiển thị từng ô. Dữ liệu UART thô nằm bên dưới.
 
 ## 1. Cloudflare Workers và D1
 
