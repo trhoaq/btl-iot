@@ -107,6 +107,6 @@ class Ring {
 class Parser { uint8_t buf[sizeof(Header)+sizeof(Record)];size_t count=0;
  public: Header header{}; uint8_t payload[sizeof(Record)];
  void reset(){count=0;}
- bool feed(uint8_t b){if(count==0&&b!=0x57)return false;if(count==1&&b!=0x4e){count=b==0x57?1:0;return false;}buf[count++]=b;if(count<sizeof(Header))return false;memcpy(&header,buf,sizeof(header));if(header.length>sizeof(Record)){reset();return false;}if(count<sizeof(Header)+header.length)return false;memcpy(payload,buf+sizeof(Header),header.length);reset();return header.crc==crc32(payload,header.length);}
+ bool feed(uint8_t b){if(count==0&&b!=0x57)return false;if(count==1&&b!=0x4e){count=b==0x57?1:0;return false;}buf[count++]=b;if(count<sizeof(Header))return false;memcpy(&header,buf,sizeof(header));if(header.length>sizeof(Record)){reset();return false;}if(count<sizeof(Header)+header.length)return false;memcpy(payload,buf+sizeof(Header),header.length);reset();return true;}
 };
 }

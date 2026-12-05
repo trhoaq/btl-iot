@@ -1,94 +1,64 @@
-# WeatherNet — chạy web trên Windows
+# WeatherNet — Nano, ESP32-C3 và EMQX
 
-Chạy `./start-web.ps1`, rồi xem link Internet bằng `./build/local-runtime/Scripts/python.exe scripts/local_web.py status`. Tài khoản đăng nhập ở `local-data/credentials.json`. Dừng bằng `./stop-web.ps1`.
+Phiên bản hiện tại dùng Arduino Nano đọc cảm biến, gửi UART mỗi **5 giây** sang ESP32-C3 SuperMini. ESP chạy **ESP-IDF**, đồng bộ giờ NTP rồi gửi MQTT/TLS lên EMQX Cloud. Backend và PostgreSQL chạy trực tiếp trên Windows; Cloudflare Quick Tunnel đưa web ra Internet.
 
-Hướng dẫn hiện tại: **[Web miễn phí qua Cloudflare Tunnel, không Docker](docs/LOCAL_WEB.md)**. Máy tính làm máy chủ; web cập nhật bằng polling 10 giây. MQTT của ESP ngoài mạng cần cấu hình riêng. Các hướng dẫn Worker/D1 bên dưới là phiên bản cũ.
-
-# WeatherNet hai trạm
-
-Ki?n tr?c m?i ESP32-C3 deep sleep, Nano/STM32 edge, hai ring buffer, MQTT QoS2 v? VPS ba service ???c h??ng d?n t?i [VPS_SETUP](docs/VPS_SETUP.md). Giao di?n d?ng ECharts v? SSE. C?n t?ch h?p driver c?m bi?n, ki?m tra m?ch v? c? VPS tr??c khi v?n h?nh.
-
----
-
-## T?i li?u b?n Workers/D1 tr??c ??y
-
-C?c h??ng d?n d??i ??y d?nh cho phi?n b?n c?, kh?ng ?p d?ng nguy?n tr?ng cho firmware/backend VPS m?i.
-
-# Dashboard UART cho ESP32-C3 SuperMini
-
-## Bản đồ Hà Nội và trạm mô phỏng
-
-Mở dashboard để xem bản đồ, danh sách trạm và phần thông số của trạm đang chọn ngay bên dưới bản đồ. Bấm vào điểm trên bản đồ để xem chú thích nhanh; chọn trạm trong danh sách hoặc ô chọn để xem chi tiết. Địa chỉ dạng `#station=<node_id>` mở thẳng một trạm; `#map` và `#stations` vẫn giữ liên kết cũ. Thiết bị gửi `node_id` nhưng chưa gửi vị trí vẫn xuất hiện trong danh sách. Bản ghi thiếu `node_id` bị bỏ qua để không tạo liên kết hỏng; các dòng UART thiếu mã thiết bị vẫn được đưa vào **UART chưa gán trạm**.
-
-Từ thư mục gốc của dự án, chạy:
-
-```powershell
-python -m pip install -r simulator/requirements.txt
-python simulator/send_station.py --config simulator/station.json
+```text
+Cảm biến → Nano (.ino) → UART 9600, 8N1 → ESP32-C3 (ESP-IDF)
+                                             ↓ MQTT/TLS :8883
+                                         EMQX Cloud
+                                             ↓ subscribe
+                                Telemetry → PostgreSQL
+                                                   ↑
+Trình duyệt ← HTTPS Quick Tunnel ← Web service ← Device / Telemetry
 ```
 
-Sửa `name`, `latitude`, `longitude` và `note` trong file JSON rồi chạy lại để cập nhật trạm. Giữ nguyên `node_id` để giữ liên kết với lịch sử. Để mô phỏng thêm một thiết bị, sao chép file JSON, đổi `node_id` và tọa độ, sau đó chạy lệnh trên trong terminal thứ hai với đường dẫn file mới.
+## Bắt đầu
 
-Script lấy thông tin broker từ `main/device_config.h`. Khi kết nối MQTT hoặc kết nối lại, script gửi một dòng JSON loại `schema` với thông tin trạm và danh sách chỉ số. Mỗi 10 giây script gửi `telemetry` chứa `data` và cùng `node_id`. Cả hai dùng envelope và topic MQTT ở dưới. Nhấn Ctrl+C để dừng. Sau 30 giây không có số đo mới, trạm hiện **Dữ liệu cũ**.
-
-Khi nâng cấp web cũ, áp dụng migration D1 trước khi deploy Worker theo lệnh ở phần Cloudflare. API `GET /api/stations` trả danh sách và thời gian nhận cuối, `GET /api/readings?node_id=demo_hanoi_001` trả bản tin của trạm đã chọn.
-
-ESP-IDF 5.3.5 đọc UART1 ở GPIO7 (TX), GPIO8 (RX), 9600 baud, 8N1. USB Serial/JTAG tiếp tục hiển thị dữ liệu UART và log kết nối. Luồng web là ESP32 → EMQX Cloud qua MQTT/TLS → Cloudflare Worker qua HTTPS → D1 → dashboard.
-
-Dashboard nhận JSON có các chỉ số trong `data`, JSON phẳng và `khóa=giá trị`. Nhiệt độ mặc định là biểu đồ đường, độ ẩm là thanh mức, độ rọi là thẻ số, mật độ bụi là biểu đồ cột. Thẻ bụi và marker dùng màu/nhãn AQI (Tốt, Trung bình, Kém, Xấu, Nguy hại); marker còn hiện biểu tượng nhiệt độ, độ ẩm và độ rọi. Điện áp, dòng điện và công suất hiện `—` khi bản tin gửi `null`. Có thể đổi kiểu hiển thị từng ô. Dữ liệu UART thô nằm bên dưới.
-
-## 1. Cloudflare Workers và D1
-
-Trong thư mục `web`, dùng Node.js và một tài khoản Cloudflare ở gói Free:
+Chạy PowerShell tại thư mục gốc dự án. Trên máy mới, cài runtime một lần và nhập cấu hình EMQX sau khi điền `main/device_config.h`:
 
 ```powershell
-npx --yes wrangler@4.171.0 login
-npx --yes wrangler@4.171.0 d1 create weather-uart
+.\setup-local.ps1
+.\build\local-runtime\Scripts\python.exe scripts\local_web.py use-emqx
 ```
 
-Điền `database_id` được trả về vào `web/wrangler.jsonc`. Nếu Wrangler tự cập nhật cấu hình, giữ binding `DB` và thư mục `migrations/`.
+Nếu `local-data/mqtt.json` đã có thì bỏ qua lệnh `use-emqx`; lệnh không ghi đè file cũ. Sau đó:
 
 ```powershell
-npx --yes wrangler@4.171.0 d1 migrations apply weather-uart --remote
-npx --yes wrangler@4.171.0 deploy
-npx --yes wrangler@4.171.0 secret put DASHBOARD_PASSWORD
-npx --yes wrangler@4.171.0 secret put INGEST_TOKEN
+.\start-web.ps1
+.\build\local-runtime\Scripts\python.exe scripts\local_web.py status
 ```
 
-Nhập hai bí mật khác nhau tại lời nhắc của Wrangler. Dùng tên đăng nhập `weather` cùng `DASHBOARD_PASSWORD` ở URL HTTPS Wrangler in ra. Trước khi đặt mật khẩu, Worker từ chối truy cập dashboard. `INGEST_TOKEN` dùng riêng cho webhook. Không dùng mật khẩu Wi-Fi cho dashboard, MQTT hoặc webhook.
+Mở `public_url` trong kết quả, hoặc <http://127.0.0.1:8000> trên máy chủ. Username mặc định `weather`; mật khẩu là `dashboard_password` trong `local-data/credentials.json`. Tài liệu không chứa mật khẩu thật. Dừng bằng `./stop-web.ps1`.
 
-## 2. EMQX Cloud Serverless
+## Tài liệu sử dụng
 
-1. Tạo deployment Serverless với **Monthly Spend Limit = 0**. Tạo tài khoản MQTT riêng cho ESP32. Trong phân quyền theo username, cho phép publish lên `weather/supermini/uart` và đặt quy tắc từ chối cho các thao tác còn lại. Dùng địa chỉ MQTT TLS và cổng trên trang Overview của deployment.
-2. Tạo connector **HTTP Server** trỏ đến URL HTTPS của Worker. Tạo rule chọn `payload` từ topic của ESP32:
+| Tài liệu | Nội dung |
+|---|---|
+| [Firmware và đấu dây](docs/FIRMWARE_SETUP.md) | ESP-IDF, Arduino IDE, cảm biến, UART, NTP và log chẩn đoán |
+| [Chạy web trên Windows](docs/LOCAL_WEB.md) | Cài đặt, bật/tắt, đăng nhập, trạm, mô phỏng, phạm vi public và giới hạn lịch sử |
+| [Kết nối EMQX](docs/EMQX_SETUP.md) | Cấu hình cục bộ, TLS, topic, JSON và kiểm tra backend |
+| [Ghi chú kiến trúc cũ](docs/VPS_SETUP.md) | Phân biệt các file cũ với cấu hình đang dùng |
 
-   ```sql
-   SELECT payload FROM "weather/supermini/uart"
-   ```
+## Những thông số phải khớp
 
-3. Thêm HTTP action `POST` tới `/api/ingest`. Đặt header `Content-Type: application/json` và `Authorization: Bearer <INGEST_TOKEN>`. Đặt body chính xác là `${payload}` để webhook gửi đối tượng JSON firmware đã publish. Phản hồi `204` là đã nhận, kể cả khi bản tin được gửi lặp.
+| Mục | Giá trị hiện tại |
+|---|---|
+| Trạm thật mặc định | `edge_001` ở cả Nano và ESP |
+| Chu kỳ Nano | `PERIOD_MS = 5000` trong `nano/nano.ino` |
+| UART | Nano D3 TX → ESP GPIO8 RX; ESP GPIO7 TX → Nano D2 RX; 9600, 8N1 |
+| MQTT dữ liệu | `weathernet/v3/nodes/edge_001/telemetry`, QoS 2 |
+| Thời gian bản tin | `sampled_at` là UTC milliseconds tại lúc ESP xử lý mẫu sau khi có NTP |
+| Cập nhật web | Polling mỗi 10 giây khi trang đang hiển thị |
+| Hiển thị | Bản đồ Hà Nội, danh sách trạm, thông số và ECharts ở phía dưới; không tab, không UART raw |
 
-## 3. Firmware và kiểm tra ngoài Wi-Fi
+Nano dùng sketch `.ino`, ESP dùng ESP-IDF; không dùng PlatformIO trong quy trình hiện tại. Người dùng tự Verify/Upload hoặc flash board. Chuyển mức tín hiệu Nano 5 V xuống 3,3 V trước khi vào ESP; xem bảng đấu dây trong hướng dẫn firmware.
 
-Mở `main/device_config.h`. Nếu chưa có file, sao chép `main/device_config.example.h` sang tên đó. Điền Wi-Fi, URI `mqtts://<host>:<port>`, username và mật khẩu tài khoản MQTT của ESP32. File cấu hình này nằm trong `.gitignore`.
+## Phạm vi và giới hạn
 
-```powershell
-idf.py set-target esp32c3
-idf.py build
-idf.py -p COM12 build flash monitor
-```
+- Firmware đơn giản chạy liên tục: **không deep sleep, không ring buffer dữ liệu, không lưu qua mất điện, không ACK/CRC UART, không áp dụng cấu hình từ web**. Các mẫu mới khi chưa có mạng/giờ bị bỏ. Hàng đợi MQTT trong RAM không phải bộ nhớ bền vững.
+- Backend Device vẫn có API cấu hình và web vẫn có form lưu chu kỳ. Lưu thành công chỉ tạo yêu cầu `pending`; ESP hiện tại không nhận lệnh đó. Đổi chu kỳ thực tế bằng `PERIOD_MS` trong sketch rồi nạp lại Nano.
+- API lọc theo 24 giờ gần nhất nhưng còn giới hạn **5.000 bản ghi**, sắp xếp cũ → mới. Chu kỳ 5 giây tạo 17.280 bản ghi/ngày, nên **chưa trả đủ cả 24 giờ và có thể thiếu số đo mới ở phần biểu đồ** khi vượt giới hạn. Đây là giới hạn code hiện tại, không phải chính sách xóa DB; xem [chi tiết](docs/LOCAL_WEB.md#lich-su-va-trang-thai).
+- Chỉ web và MQTT EMQX truy cập được từ Internet. PostgreSQL và API service riêng chỉ nghe trên loopback. Máy Windows phải bật, có mạng và không Sleep; link Quick Tunnel thay đổi khi tạo lại.
+- OTA, AI, tự khởi động theo Windows và sao lưu DB tự động chưa triển khai. MQTT QoS 2 không phải xác nhận database đã lưu.
 
-Chạy `set-target` khi thiết lập dự án lần đầu. Dùng số COM Windows báo nếu board đổi cổng. Kiểm tra log `Wi-Fi connected`, `MQTT connected`, sau đó mở dashboard bằng 4G/5G và đối chiếu một dòng UART với mục dữ liệu thô trên web.
-
-ESP gửi tối đa một lô mỗi 10 giây, giữ các dòng gần nhất trong bộ đệm 720 byte. Khi mất mạng hoặc dữ liệu đến nhanh hơn giới hạn, các dòng cũ có thể bị bỏ để ưu tiên dữ liệu mới. D1 giữ bản tin trong 24 giờ và dọn theo giờ. Dashboard tải tối đa 120 lô gần nhất khi mở và cập nhật mỗi 10 giây khi đang hiển thị.
-
-## Chạy thử web cục bộ
-
-Trong `web`, tạo `.dev.vars` với `DASHBOARD_PASSWORD` và `INGEST_TOKEN` dành riêng cho máy thử. D1 cục bộ dùng được với `database_id` mẫu trong cấu hình.
-
-```powershell
-npx --yes wrangler@4.171.0 d1 migrations apply weather-uart --local
-npx --yes wrangler@4.171.0 dev --ip 127.0.0.1 --port 8787
-```
-
-Mở `http://127.0.0.1:8787` và đăng nhập bằng `weather`. Để gửi bản tin thử, gọi `POST /api/ingest` với token Bearer và JSON `{ "id": "0000000000000001-00000001", "data": "…" }`. Điền `data` bằng base64 của các dòng UART và đổi `id` ở mỗi lô thử mới.
+Firmware ESP đã build được và có kiểm thử parser UART trên máy. Log phần cứng do người dùng cung cấp xác nhận ESP đã đọc được mẫu Nano; log `MQTT offline` trước đó chưa đủ để xác nhận đường truyền ESP → web. Kiểm tra `Network status=ONLINE`, `Broker confirmed QoS 2` và timestamp trên web sau khi nạp bản chẩn đoán.
