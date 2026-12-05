@@ -1,0 +1,21 @@
+#pragma once
+
+#define LCD_WIDTH 240
+#define LCD_HEIGHT 320
+#define LCD_PANEL_HEIGHT 160
+
+#define LCD_PIN_MOSI 13
+#define LCD_PIN_MISO 12
+#define LCD_PIN_SCLK 14
+#define LCD_PIN_CS 15
+#define LCD_PIN_DC 2
+#define LCD_PIN_RST -1
+#define LCD_PIN_BACKLIGHT 21
+
+#define LCD_PIXEL_CLOCK_HZ (40 * 1000 * 1000)
+
+#define LCD_STALE_AFTER_S 12
+#define LCD_LOST_AFTER_S 30
+
+#define DISPLAY_TASK_STACK 4096
+#define DISPLAY_TASK_PRIORITY 5
