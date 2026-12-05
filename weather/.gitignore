@@ -12,3 +12,4 @@
 /.venv/
 **/__pycache__/
 /local-data/
+/nano/.pio/
