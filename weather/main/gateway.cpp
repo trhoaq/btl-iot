@@ -275,7 +275,7 @@ extern "C" void app_main(){
  if(!ring.begin()){ESP_LOGE(TAG,"Ring recovery failed; preserving flash and refusing ACK");send_frame(wn::BUSY);sleep_now();}
  ESP_LOGI(TAG,"Node=%s wake=%d pending=%lu",WEATHER_NODE_ID,(int)esp_sleep_get_wakeup_cause(),(unsigned long)ring.count());
  bool cold=!utc_ms(),broker_valid=prepare_uri();if(!broker_valid)ESP_LOGE(TAG,"Configure MQTT TLS endpoint and credentials");
- int64_t start=esp_timer_get_time(),deadline=start+static_cast<int64_t>(cold?WEATHER_COLD_AWAKE_MS:WEATHER_AWAKE_MS)*1000;
+ int64_t start=esp_timer_get_time(),deadline=WEATHER_DEEP_SLEEP?start+static_cast<int64_t>(cold?WEATHER_COLD_AWAKE_MS:WEATHER_AWAKE_MS)*1000:INT64_MAX;
  last_activity=start;send_frame(READY);send_settings();start_wifi();
  int64_t last_ready=start,last_wifi=0,last_mqtt=0;
  while(esp_timer_get_time()<deadline){
@@ -290,9 +290,11 @@ extern "C" void app_main(){
   if(now-last_config>2000000)send_settings();
   publish_pending();
   bool config_done=have_applied&&applied.version==desired.version&&applied.period_ms==desired.period_ms;
-  if(now-start>5000000&&mqtt_online&&subscribed&&synced&&edge_drained&&config_done&&ring.count()==0&&inflight<0&&report_mid<0&&!report_dirty&&now-last_activity>1000000)break;
+   if(WEATHER_DEEP_SLEEP&&now-start>5000000&&mqtt_online&&subscribed&&synced&&edge_drained&&config_done&&ring.count()==0&&inflight<0&&report_mid<0&&!report_dirty&&now-last_activity>1000000)break;
   if(!ring.healthy()){send_frame(wn::BUSY);break;}
   vTaskDelay(pdMS_TO_TICKS(10));
  }
- sleep_now();
+ if(WEATHER_DEEP_SLEEP)sleep_now();
+ ESP_LOGW(TAG,"Deep sleep disabled; staying awake for debugging");
+ for(;;){handle_uart();process_network();publish_pending();vTaskDelay(pdMS_TO_TICKS(10));}
 }

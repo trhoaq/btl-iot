@@ -29,6 +29,9 @@
 #ifndef WEATHER_SLEEP_MS
 #define WEATHER_SLEEP_MS 30000
 #endif
+#ifndef WEATHER_DEEP_SLEEP
+#define WEATHER_DEEP_SLEEP 1
+#endif
 #ifndef WEATHER_NTP_SERVER
 #define WEATHER_NTP_SERVER "pool.ntp.org"
 #endif

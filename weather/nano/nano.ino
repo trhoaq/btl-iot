@@ -7,14 +7,14 @@
 #include "src/weather_protocol.h"
 
 using namespace wn;
-SoftwareSerial nodeSerial(2, 3); // RX D2 <- ESP TX7; TX D3 -> level shifter -> ESP RX8
+SoftwareSerial nodeSerial(3, 2); // RX D2 <- ESP TX7; TX D3 -> level shifter -> ESP RX8
 BH1750 lightMeter;
 Adafruit_INA219 ina219;
 DHT dht(4, DHT22);
 const uint8_t WAKE_PIN=6, LED_POWER=5, MEASURE_PIN=A1;
 const char NODE_ID[]="edge_001"; // Must match WEATHER_NODE_ID on ESP.
 const uint8_t RAM_SLOTS=8;
-const uint32_t DEFAULT_PERIOD=30000;
+const uint32_t DEFAULT_PERIOD=10000;
 const float CLEAN_AIR_VOLTAGE=0.6f;
 bool bhReady=false, inaReady=false, storageReady=false;
 
@@ -119,6 +119,7 @@ void receiveFrames(uint32_t now){
  if(lastByte&&now-lastByte>250)parser.reset();
  while(nodeSerial.available()){
   lastByte=now;if(!parser.feed((uint8_t)nodeSerial.read()))continue;
+  Serial.print(F("frame=")); Serial.println(parser.header.type);
   if(parser.header.type==READY&&parser.header.length==0){
    if(!awake){awake=true;wakeStarted=now;replyDue=true;drainedSent=false;}
   }else if(parser.header.type==ACK&&waiting&&count&&parser.header.length==sizeof(Record)){
@@ -147,6 +148,7 @@ void setup(){
  Serial.println(F("Nano edge_001: 30s aggregation, UART CRC/ACK, 8-record RAM ring"));wakeEsp(millis());
 }
 void loop(){
+  Serial.println(millis());
  if(!storageReady)return;
  uint32_t now=millis();if(clockValid)clockUtc+=(uint32_t)(now-clockTick);clockTick=now;
  receiveFrames(now);
