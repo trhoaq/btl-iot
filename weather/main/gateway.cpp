@@ -39,11 +39,13 @@ struct DeviceSettings { uint32_t version, period_ms; };
 DeviceSettings device_settings{0, 5000};
 std::atomic<uint32_t> current_config_version{0};
 struct RemoteConfig { DeviceSettings settings; char ssid[33], password[64], ntp[121]; bool change_wifi, change_ntp; };
-struct OtaRequest { char url[300], token[128], sha256[65]; };
+struct OtaRequest { char url[300], token[129], sha256[65]; };
 QueueHandle_t config_events = nullptr;
 std::atomic<bool> ota_busy{false};
 bool ota_pending_verify = false;
-bool wifi_trial = false;
+std::atomic<bool> wifi_trial{false};
+std::atomic<bool> wifi_trial_ip_seen{false};
+std::atomic<bool> wifi_trial_mqtt_seen{false};
 char old_ssid[33], old_password[64];
 char old_ntp[121];
 DeviceSettings old_settings{};
@@ -60,15 +62,17 @@ int64_t utc_ms() {
   return t.tv_sec >= 1700000000 ? static_cast<int64_t>(t.tv_sec) * 1000 + t.tv_usec / 1000 : 0;
 }
 
-void save_settings() {
+bool save_settings() {
   nvs_handle_t store;
-  if (nvs_open("remote", NVS_READWRITE, &store) != ESP_OK) return;
-  nvs_set_blob(store, "settings", &device_settings, sizeof(device_settings));
-  nvs_set_str(store, "ssid", wifi_ssid);
-  nvs_set_str(store, "pass", wifi_password);
-  nvs_set_str(store, "ntp", ntp_server);
-  nvs_commit(store);
+  if (nvs_open("remote", NVS_READWRITE, &store) != ESP_OK) return false;
+  esp_err_t result = nvs_set_blob(store, "settings", &device_settings, sizeof(device_settings));
+  if (result == ESP_OK) result = nvs_set_str(store, "ssid", wifi_ssid);
+  if (result == ESP_OK) result = nvs_set_str(store, "pass", wifi_password);
+  if (result == ESP_OK) result = nvs_set_str(store, "ntp", ntp_server);
+  if (result == ESP_OK) result = nvs_commit(store);
   nvs_close(store);
+  if (result != ESP_OK) ESP_LOGE(TAG, "Saving remote settings failed: %s", esp_err_to_name(result));
+  return result == ESP_OK;
 }
 
 void load_settings() {
@@ -106,8 +110,8 @@ void configure_wifi(const char* ssid, const char* password) {
 void apply_remote(const RemoteConfig& change, int64_t now) {
   if (change.settings.version <= failed_config_version) { report_config("rolled_back"); return; }
   if (change.settings.version < device_settings.version) return;
-  if (change.settings.version == device_settings.version && !wifi_trial) {
-    report_config("applied");
+  if (change.settings.version == device_settings.version) {
+    report_config(wifi_trial ? "testing_wifi" : "applied");
     return;
   }
   old_settings = device_settings;
@@ -121,13 +125,21 @@ void apply_remote(const RemoteConfig& change, int64_t now) {
   if (change.change_wifi && (strcmp(change.ssid, wifi_ssid) || strcmp(change.password, wifi_password))) {
     snprintf(wifi_ssid, sizeof(wifi_ssid), "%s", change.ssid);
     snprintf(wifi_password, sizeof(wifi_password), "%s", change.password);
+    wifi_trial_ip_seen = false;
+    wifi_trial_mqtt_seen = false;
     wifi_trial = true;
     wifi_trial_deadline = now + 120000000;
     report_config("testing_wifi");
     mqtt_online = false;
     have_ip = false;
     configure_wifi(wifi_ssid, wifi_password);
-  } else { save_settings(); report_config("applied"); }
+  } else if (save_settings()) report_config("applied");
+  else {
+    device_settings = old_settings;
+    current_config_version = old_settings.version;
+    snprintf(ntp_server, sizeof(ntp_server), "%s", old_ntp);
+    report_config("failed");
+  }
 }
 
 void wifi_event(void*, esp_event_base_t base, int32_t id, void* arg) {
@@ -141,6 +153,8 @@ void wifi_event(void*, esp_event_base_t base, int32_t id, void* arg) {
   }
   if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
     have_ip = false;
+    wifi_trial_ip_seen = false;
+    wifi_trial_mqtt_seen = false;
     wifi_associated = false;
     wifi_connecting = false;
     auto event = static_cast<wifi_event_sta_disconnected_t*>(arg);
@@ -150,6 +164,17 @@ void wifi_event(void*, esp_event_base_t base, int32_t id, void* arg) {
   if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
     have_ip = true;
     wifi_connecting = false;
+    if (wifi_trial) {
+      wifi_ap_record_t ap{};
+      wifi_config_t target{};
+      if (esp_wifi_sta_get_ap_info(&ap) == ESP_OK &&
+          esp_wifi_get_config(WIFI_IF_STA, &target) == ESP_OK &&
+          strncmp(reinterpret_cast<const char*>(ap.ssid),
+                  reinterpret_cast<const char*>(target.sta.ssid),
+                  sizeof(target.sta.ssid)) == 0) {
+        wifi_trial_ip_seen = true;
+      }
+    }
     ESP_LOGI(TAG, "Wi-Fi has IP");
   }
 }
@@ -257,7 +282,7 @@ void incoming_mqtt(esp_mqtt_event_handle_t event) {
     auto hash = cJSON_GetObjectItemCaseSensitive(json, "sha256");
     if (cJSON_IsString(url) && cJSON_IsString(token) && cJSON_IsString(hash) &&
         strncmp(url->valuestring, "https://", 8) == 0 && strlen(url->valuestring) < 300 &&
-        strlen(token->valuestring) < 128 && strlen(hash->valuestring) == 64) {
+        strlen(token->valuestring) <= 128 && strlen(hash->valuestring) == 64) {
       auto job = static_cast<OtaRequest*>(calloc(1, sizeof(OtaRequest)));
       if (job) {
         snprintf(job->url, sizeof(job->url), "%s", url->valuestring);
@@ -273,12 +298,14 @@ void incoming_mqtt(esp_mqtt_event_handle_t event) {
 void mqtt_event(void*, esp_event_base_t, int32_t id, void* arg) {
   if (id == MQTT_EVENT_CONNECTED) {
     mqtt_online = true;
+    if (wifi_trial && wifi_trial_ip_seen && have_ip) wifi_trial_mqtt_seen = true;
     ESP_LOGI(TAG, "EMQX connected");
     if (report_rollback_on_connect.exchange(false)) report_config("rolled_back");
     esp_mqtt_client_subscribe(mqtt, config_topic, 2);
     esp_mqtt_client_subscribe(mqtt, ota_topic, 2);
   } else if (id == MQTT_EVENT_DISCONNECTED) {
     mqtt_online = false;
+    wifi_trial_mqtt_seen = false;
     ESP_LOGW(TAG, "MQTT disconnected; client will reconnect");
   } else if (id == MQTT_EVENT_ERROR) {
     auto event = static_cast<esp_mqtt_event_handle_t>(arg);
@@ -378,6 +405,8 @@ void publish_diagnostic() {
   cJSON_AddNumberToObject(json, "config_version", device_settings.version);
   auto data = cJSON_AddObjectToObject(json, "data");
   if (data) {
+    // TODO: Read sensors after assigning WEATHER_SENSOR_*_GPIO in device_config.h.
+    // Append numeric readings here once the sensor models and wiring are known.
     if (have_access_point) cJSON_AddNumberToObject(data, "wifi_rssi", access_point.rssi);
     cJSON_AddNumberToObject(data, "free_heap", esp_get_free_heap_size());
   }
@@ -421,15 +450,25 @@ extern "C" void app_main() {
   unsigned ntp_attempt = 0;
   const char* ntp_servers[] = { ntp_server, "time.google.com" };
   int64_t last_sample = 0;
+  RemoteConfig deferred_change{};
+  bool have_deferred_change = false;
+  int64_t last_save_attempt = 0;
   for (;;) {
     int64_t now = esp_timer_get_time();
     RemoteConfig change;
     if (xQueueReceive(config_events, &change, 0) == pdTRUE) {
-      apply_remote(change, now);
-      if (change.change_ntp) { synced = false; last_ntp = 0; }
+      if (wifi_trial && change.settings.version > device_settings.version) {
+        deferred_change = change;
+        have_deferred_change = true;
+      } else {
+        apply_remote(change, now);
+        if (change.change_ntp) { synced = false; last_ntp = 0; }
+      }
     }
     if (wifi_trial && now > wifi_trial_deadline) {
       wifi_trial = false;
+      wifi_trial_ip_seen = false;
+      wifi_trial_mqtt_seen = false;
       failed_config_version = active_config_version.load();
       nvs_handle_t store;
       if (nvs_open("remote", NVS_READWRITE, &store) == ESP_OK) {
@@ -441,12 +480,22 @@ extern "C" void app_main() {
       snprintf(wifi_ssid, sizeof(wifi_ssid), "%s", old_ssid);
       snprintf(wifi_password, sizeof(wifi_password), "%s", old_password);
       snprintf(ntp_server, sizeof(ntp_server), "%s", old_ntp);
+      mqtt_online = false;
+      have_ip = false;
       configure_wifi(wifi_ssid, wifi_password);
     }
-    if (wifi_trial && mqtt_online) {
-      wifi_trial = false;
-      save_settings();
-      report_config("applied");
+    if (wifi_trial && have_ip && mqtt_online && wifi_trial_mqtt_seen &&
+        (!last_save_attempt || now - last_save_attempt >= 2000000)) {
+      last_save_attempt = now;
+      if (save_settings()) {
+        wifi_trial = false;
+        report_config("applied");
+      }
+    }
+    if (!wifi_trial && mqtt_online && have_deferred_change) {
+      have_deferred_change = false;
+      apply_remote(deferred_change, now);
+      if (deferred_change.change_ntp) { synced = false; last_ntp = 0; }
     }
     if (ota_pending_verify && mqtt_online && now > 30000000) {
       if (esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {

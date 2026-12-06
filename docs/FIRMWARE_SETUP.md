@@ -4,7 +4,7 @@ Firmware ESP-IDF ở `weather/main/gateway.cpp` chạy trực tiếp trên ESP32
 
 ## Cấu hình và nạp lần đầu
 
-Sao chép `weather/main/device_config.example.h` thành `weather/main/device_config.h`, điền SSID/mật khẩu Wi-Fi và endpoint/tài khoản MQTT của ESP. Endpoint là `mqtts://<hostname>:8883`. Node ID mặc định `edge_001`. Cần cho tài khoản MQTT của ESP publish `weathernet/v3/nodes/edge_001/telemetry` và `.../config/reported`, subscribe `.../config/desired` và `.../ota/request`.
+Sao chép `weather/main/device_config.example.h` thành `weather/main/device_config.h`, điền SSID/mật khẩu Wi-Fi và endpoint/tài khoản MQTT của ESP. Endpoint là `mqtts://<hostname>:8883`. Node ID mặc định `edge_001`. Cần cho tài khoản MQTT của ESP publish `weathernet/v3/nodes/edge_001/telemetry` và `.../config/reported`, subscribe `.../config/desired` và `.../ota/request`. `WEATHER_SENSOR_1_GPIO` và `WEATHER_SENSOR_2_GPIO` hiện để `-1` làm chỗ điền chân; chưa có driver cảm biến hay số đo thực cho đến khi chốt loại cảm biến và sơ đồ dây.
 
 Board cần flash **4 MiB**. Bảng phân vùng mới có `ota_0`, `ota_1` và `otadata`, thay vùng `weather_ring` cũ. Để chuyển từ firmware cũ sang bản này, phải nạp bootloader, partition table, otadata và app qua USB một lần:
 

@@ -13,8 +13,7 @@
 
 /infra/.env
 /infra/passwords
-/firmware/edge/.pio/
 /.venv/
 **/__pycache__/
 /local-data/
-/nano/.pio/
+
