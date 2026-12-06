@@ -6,7 +6,7 @@
 #define WEATHER_MQTT_USERNAME ""
 #define WEATHER_MQTT_PASSWORD ""
 
-// Must match NODE_ID in nano/nano.ino.
+// Stable ESP node ID; the config-only web account is bound to edge_001.
 #define WEATHER_NODE_ID "edge_001"
 // EMQX endpoint: mqtts://<hostname>:8883 (TLS hostname verified).
-// Simple continuous gateway: no deep sleep, flash backlog or remote config.
+// MQTT host and credentials are provisioned by USB and not changed from the web.
